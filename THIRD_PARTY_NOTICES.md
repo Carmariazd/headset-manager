@@ -1,9 +1,9 @@
-# Third-party notices / 함께 쓰는 프로그램의 출처와 사용 조건
+# Third-party notices / 함께 사용하는 소프트웨어의 출처와 사용 조건
 
 Headset Manager itself is released under the MIT License (see `LICENSE`).
 The installer bundles the following open-source components. Each keeps its own license.
 
-헤드셋 매니저는 MIT 라이선스예요. 설치 파일에는 아래 공개 소프트웨어가 함께 들어 있고, 각각 자기 사용 조건을 따라요.
+헤드셋 매니저는 MIT 라이선스입니다. 설치 파일에는 아래 공개 소프트웨어가 함께 들어 있으며, 각각 자체 사용 조건을 따릅니다.
 
 | Component | License | Source |
 |---|---|---|
@@ -30,4 +30,4 @@ The installer bundles the following open-source components. Each keeps its own l
 
 **pystray (LGPL-3.0)**: pystray is used unmodified as a separate Python module. Its source is available at the link above, and you may replace it with your own build by running Headset Manager from source (`run.bat`, see README).
 
-**pystray (LGPL-3.0)**: pystray는 고치지 않고 그대로 씁니다. 원본은 위 주소에 있고, 소스로 실행(`run.bat`)하면 직접 만든 pystray로 바꿔 쓸 수 있어요.
+**pystray (LGPL-3.0)**: pystray는 수정하지 않고 그대로 사용합니다. 원본은 위 주소에 있으며, 소스로 실행(`run.bat`)하면 직접 만든 pystray로 바꿔 사용할 수 있습니다.
