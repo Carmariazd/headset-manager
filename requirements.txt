@@ -1,0 +1,9 @@
+numpy
+scipy
+sounddevice
+pycaw
+comtypes
+pystray
+Pillow
+pyrnnoise
+keyboard

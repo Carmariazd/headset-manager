@@ -1,0 +1,15 @@
+# 개인 설정·기록 (올리지 않음) / personal settings and logs
+settings.json
+ducked.json
+*.log
+
+# 만든 결과물 (설치 파일은 Releases에) / build outputs (installers go to Releases)
+installer/
+dist/
+build/
+*.spec
+*.part
+
+# 파이썬 임시 파일 / Python cache
+__pycache__/
+*.pyc
