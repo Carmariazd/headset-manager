@@ -32,6 +32,9 @@
 - 설치 파일은 지금 설치된 버전을 알려 주며, 같거나 낮은 버전을 설치할 때는 한 번 더 확인합니다.
 - 설정과 기록은 `%APPDATA%\HeadsetManager`에 저장되며, 새 버전을 설치해도 유지됩니다.
 - 처음 실행하면 헤드셋, 마이크, 헤드셋을 사용하지 않을 때 쓸 스피커를 고르는 창이 나타납니다.
+  1. 헤드셋: 사용하는 헤드셋을 고릅니다. 무선 헤드셋은 동글(수신기)의 이름을 고릅니다.
+  2. 마이크: 헤드셋에 달린 마이크를 쓰면 "헤드셋과 같은 장치 (자동)"으로 둡니다.
+  3. 헤드셋을 뺐을 때 쓸 스피커: 헤드셋을 사용하지 않을 때 소리를 낼 스피커를 고릅니다. "(바꾸지 않음)"으로 두면 스피커로 자동 전환되지 않습니다.
 
 ### 사용 방법
 - **트레이 아이콘 왼쪽 클릭**: 설정 창을 엽니다.
@@ -126,6 +129,9 @@ It works with **the microphone on your headset** — no extra hardware is needed
 - The installer shows the installed version and asks again before installing the same or an older version.
 - Settings and logs are stored in `%APPDATA%\HeadsetManager` and are kept across updates.
 - On first run, a window asks for your headset, microphone and the speaker to use when the headset is not in use.
+  1. Headset: pick your headset. For a wireless headset, pick the dongle (receiver).
+  2. Microphone: if you use the headset's own mic, leave it on "Same device as headset (auto)".
+  3. Speaker when headset is off: pick the speaker to play sound when you're not using the headset. If you leave it on "(don't switch)", it will not switch to your speakers automatically.
 
 ### Usage
 - **Left-click the tray icon**: opens the settings window.
