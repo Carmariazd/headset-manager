@@ -8,6 +8,8 @@
 
 ## 한국어
 
+![헤드셋을 쓰고 벗으면 소리가 헤드셋과 스피커 사이에서 자동으로 바뀝니다](docs/images/switch_ko.png)
+
 ### 만든 이유
 무선 헤드셋을 사용하면서, 헤드셋을 쓰고 벗을 때마다 Windows의 소리 출력 장치를 헤드셋과 스피커 사이에서 직접 바꿔야 하는 것이 불편했습니다. 헤드셋을 벗으면 스피커로, 다시 쓰면 헤드셋으로 자동으로 바뀌게 하려고 이 프로그램을 만들었습니다. 이후 게임과 영상을 함께 즐길 때 필요한 소리 조절 기능을 더했습니다.
 
@@ -26,6 +28,14 @@
 - **프로그램별 소리**: 프로그램마다 게임 소리 / 브라우저 소리 / 조절 안 함 중 하나를 고릅니다.
 - **헤드셋으로 주변 목소리 들려주기** (선택): 마이크 소리를 AI 잡음 제거를 거쳐 헤드셋으로 들려줍니다.
 - **설정 창**과 **단축키 바꾸기**, **한국어 / 영어** 화면을 지원합니다.
+
+소리 크기를 조절하면 화면 아래에 잠깐 표시됩니다.
+
+![게임 소리와 브라우저 소리 크기 표시](docs/images/osd_ko.png)
+
+설정 창의 '일반' 탭입니다.
+
+<img src="docs/images/settings_ko.png" alt="설정 창 일반 탭" width="600">
 
 ### 설치
 - `HeadsetManager_Setup_<버전>.exe`를 실행합니다. 설치 화면의 언어는 한국어와 영어 중에서 고를 수 있습니다.
@@ -105,6 +115,8 @@
 
 ## English
 
+![Audio output switches automatically between headset and speakers](docs/images/switch_en.png)
+
 ### Why I made this
 I use a wireless headset, and switching the Windows audio output between my headset and speakers every time I put it on or took it off was tedious. I built this program so the output switches to the speakers when I take the headset off and back to the headset when I put it on. Sound controls that help when playing games and watching videos were added afterwards.
 
@@ -123,6 +135,14 @@ It works with **the microphone on your headset** — no extra hardware is needed
 - **Per-app sound**: choose Game / Browser / Not controlled for each app.
 - **Play nearby voices in your headset** (optional): the microphone is cleaned with AI noise removal and played in the headset.
 - **Settings window**, **customizable hotkeys**, and a **Korean / English** interface.
+
+When you change the volume, a small display appears at the bottom of the screen.
+
+![Game and Browser volume display](docs/images/osd_en.png)
+
+The General tab of the Settings window.
+
+<img src="docs/images/settings_en.png" alt="Settings window, General tab" width="600">
 
 ### Install
 - Run `HeadsetManager_Setup_<version>.exe`. The setup language can be Korean or English.
