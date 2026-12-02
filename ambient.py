@@ -61,7 +61,7 @@ def _data_dir():
 
 
 APP_DIR = _data_dir()
-APP_VERSION = "1.0.11"                  # 프로그램 버전 (설치 파일 버전도 이 값을 씀 - build.py가 읽어 감)
+APP_VERSION = "1.0.12"                  # 프로그램 버전 (설치 파일 버전도 이 값을 씀 - build.py가 읽어 감)
 SETTINGS_FILE = APP_DIR / "settings.json"
 LOG_FILE = APP_DIR / "headset_manager.log"
 
@@ -194,6 +194,7 @@ class Settings:
         self.values = {k: d for k, _, _, _, _, d, _, _ in SETTINGS_SPEC}
         self.values.update(OTHER_DEFAULTS)
         self._save_timer = None
+        self._save_lock = threading.Lock()
         self.load()
 
     def __getattr__(self, key):
@@ -219,8 +220,20 @@ class Settings:
                 log("설정 파일을 읽지 못했어요:", e)
 
     def save(self):
-        if self.path:
-            self.path.write_text(json.dumps(self.values, indent=2, ensure_ascii=False), encoding="utf-8")
+        """임시 파일에 다 쓴 뒤 한 번에 바꿔 넣음 → 쓰는 도중 PC가 꺼져도 settings.json이 깨지지 않음."""
+        if not self.path:
+            return
+        with self._save_lock:                      # 저장 예약 스레드와 동시에 쓰지 않게
+            try:
+                data = json.dumps(dict(self.values), indent=2, ensure_ascii=False)
+                tmp = self.path.with_name(self.path.name + ".tmp")
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, self.path)
+            except Exception as e:
+                log("설정을 저장하지 못했어요:", e)
 
     def save_later(self, delay=0.5):
         if self._save_timer:
@@ -781,6 +794,7 @@ class DeviceWatcher(threading.Thread):
         self.running = True
         self.present = None
         self.worn = None
+        self.startup = True                # 시작 후 아직 기본 스피커를 헤드셋 상태에 맞춰 보지 않음
         self.speakers = {}                 # 지금 사용 가능한 스피커 {id: 이름} (트레이 메뉴용)
         self.mics = {}                     # 지금 사용 가능한 마이크 {id: 이름}
 
@@ -793,6 +807,34 @@ class DeviceWatcher(threading.Thread):
         from pycaw.constants import ERole
         from pycaw.pycaw import AudioUtilities
         AudioUtilities.SetDefaultDevice(dev_id, roles=[ERole.eConsole, ERole.eMultimedia, ERole.eCommunications])
+
+    @staticmethod
+    def default_id():
+        """지금 기본 스피커의 장치 ID (없으면 None)."""
+        from pycaw.pycaw import AudioUtilities
+        try:
+            return AudioUtilities.GetDeviceEnumerator().GetDefaultAudioEndpoint(0, 1).GetId()   # 재생, 멀티미디어
+        except Exception:
+            return None
+
+    def _sync_default(self, devs, headset, worn):
+        """기본 스피커가 '정해 둔 두 장치 중 지금 상태와 반대쪽'일 때만 맞게 바꿈.
+        사용자가 직접 고른 다른 스피커(예: 모니터 스피커)는 건드리지 않음."""
+        if not self.S.AUTO_SWITCH or not self.S.FALLBACK_SPEAKER or headset is None:
+            return
+        fallback = self._find(devs, self.S.FALLBACK_SPEAKER)
+        if fallback is None or fallback == headset:
+            return
+        target, other = (headset, fallback) if worn else (fallback, headset)
+        if self.default_id() != other:
+            return
+        if self.before_switch:
+            try:
+                self.before_switch()
+            except Exception as e:
+                log("볼륨 되돌리기 오류:", e)
+        self.set_default(target)
+        log(f"시작할 때 기본 스피커를 헤드셋 상태에 맞춤 → {devs[target]}")
 
     def _scan(self, flow=0):
         """flow 0 = 재생 장치(스피커), 1 = 녹음 장치(마이크). 사용 가능한 것만."""
@@ -840,6 +882,11 @@ class DeviceWatcher(threading.Thread):
                         self.worn = worn
                         if self.on_worn:
                             self.on_worn(worn)
+                    # 시작할 때 한 번: 헤드셋 상태를 처음 알게 되면 기본 스피커가 상태와 맞는지 확인
+                    # (헤드셋을 쓴 채로 PC를 끄고 독에 올린 뒤 켜면, 기본 장치가 헤드셋으로 남아 있음)
+                    if self.startup and present and mic is not None:
+                        self.startup = False
+                        self._sync_default(devs, headset, worn)
                 except Exception as e:
                     log("장치 감시 오류:", e)
                 time.sleep(1.5)
@@ -1001,6 +1048,7 @@ class App:
         self.stream = None
         self.headset_present = False
         self._retry = 0
+        self._audio_job = None             # 예약된 오디오 연결 시도
         self.watcher = DeviceWatcher(
             settings,
             on_change=lambda present: self.cmds.put(("device", present)),
@@ -1016,7 +1064,14 @@ class App:
         threading.Timer(3.0, lambda: setattr(self.ducker, "force_off", False)).start()
 
     # --- 오디오 연결 (헤드셋을 빼고 꽂아도 다시 연결) ---
+    def schedule_audio(self, ms):
+        """ms 뒤에 오디오 연결 시도. 예약은 하나만 (다시 시도가 여러 갈래로 늘어나지 않게)."""
+        if self._audio_job:
+            self.root.after_cancel(self._audio_job)
+        self._audio_job = self.root.after(ms, self.start_audio)
+
     def start_audio(self):
+        self._audio_job = None
         if self.stream is not None or not self.headset_present:
             return
         import sounddevice as sd
@@ -1035,9 +1090,10 @@ class App:
         except Exception as e:
             self.stream = None
             self._retry += 1
-            log(f"오디오 연결 실패 ({self._retry}번째):", e)
-            if self._retry < 10:
-                self.root.after(2000, self.start_audio)
+            if self._retry <= 10 or self._retry % 20 == 0:          # 기록이 너무 쌓이지 않게 (10번 뒤엔 10분마다)
+                log(f"오디오 연결 실패 ({self._retry}번째):", e)
+            # 처음 10번은 2초마다, 그 뒤로도 30초마다 계속 다시 시도 (절전에서 깨어날 때 등)
+            self.schedule_audio(2000 if self._retry < 10 else 30000)
         self.update_icon()
 
     def stop_audio(self):
@@ -1274,6 +1330,7 @@ class App:
                         for n in names]
 
     def quit(self):
+        self._quitting = True
         try:
             self.icon.stop()
         except Exception:
@@ -1321,82 +1378,96 @@ class App:
         self.update_icon()
 
     def poll(self):
+        """명령 큐 처리 (50ms마다). 명령 하나에서 오류가 나도 다음 명령과 다음 차례는 계속 처리."""
         try:
             while True:
-                c = self.cmds.get_nowait()
-                if isinstance(c, tuple) and c[0] == "device":
-                    self.headset_present = c[1]
-                    if c[1]:
-                        self._retry = 0
-                        self.root.after(1500, self.start_audio)   # 장치가 자리 잡을 때까지 잠깐 기다림
-                    else:
-                        self.stop_audio()
-                elif isinstance(c, tuple) and c[0] in ("headset", "mic"):
-                    key = "DEVICE_NAME" if c[0] == "headset" else "MIC_NAME"
-                    if self.S.values.get(key) != c[1]:
-                        self.S.set(key, c[1])
-                        log(f"{'헤드셋' if c[0] == 'headset' else '마이크'} 변경 → {c[1] or '헤드셋과 같은 장치'}")
-                        self.reconnect()
-                elif isinstance(c, tuple) and c[0] == "fallback":
-                    self.S.set("FALLBACK_SPEAKER", c[1])
-                    self.icon.update_menu()
-                elif c == "icon":
-                    self.update_icon()
-                elif isinstance(c, tuple) and c[0] == "vol":
-                    self.vol_change(c[1], delta=c[2], value=c[3])
-                elif c == "kp_toggle":
-                    self.kp_toggle()
-                elif isinstance(c, tuple) and c[0] == "exclude":
-                    self.set_excluded(c[1], c[2])
-                elif isinstance(c, tuple) and c[0] == "skip":
-                    self.set_skip(c[1], c[2])
-                elif c == "passthrough":
-                    self.set_passthrough(not self.S.PASSTHROUGH)
-                elif c == "hotkey_bound":
-                    self.update_icon()
-                elif c == "starton":
-                    self.S.set("START_ON", not self.S.START_ON)
-                    self.icon.update_menu()
-                elif isinstance(c, tuple) and c[0] == "lang":
-                    global LANG
-                    self.S.set("LANGUAGE", c[1])
-                    LANG = detect_lang(c[1])
-                    log("언어:", c[1], "→", LANG)
-                    reopen = self.win is not None
-                    self.close_settings()               # 열린 설정 창은 새 언어로 다시 열기
-                    self.root.title(app_name())
-                    self.update_icon()
-                    if reopen:
-                        self.open_settings("general")
-                elif c == "autoswitch":
-                    self.S.set("AUTO_SWITCH", not self.S.AUTO_SWITCH)
-                    self.icon.update_menu()
-                elif c == "toggle":
-                    self.toggle()
-                elif c == "setup":
-                    self.first_setup()
-                elif c == "settings":
-                    self.open_settings("sound")
-                elif c == "window":
-                    self.open_settings()
-                elif c == "autostart":
-                    on = not autostart_enabled()
-                    set_autostart(on)
-                    self.icon.update_menu()
-                    self.icon.notify(L("윈도우를 켤 때 자동으로 실행돼요.", "It will start with Windows.") if on
-                                     else L("자동 실행을 껐어요.", "It will no longer start with Windows."), app_name())
-                elif c == "quit":
-                    self.quit()
-                    return
-        except queue.Empty:
-            pass
-        # 스트림이 오류로 멈췄으면 다시 연결
-        if self.stream is not None and not self.stream.active:
-            log("오디오가 멈춰서 다시 연결해요")
-            self.stop_audio()
-            if self.headset_present:
-                self.root.after(1500, self.start_audio)
-        self.root.after(50, self.poll)
+                try:
+                    c = self.cmds.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    if self._handle_cmd(c) == "quit":
+                        return
+                except Exception:
+                    log(f"명령 처리 오류 ({c!r}):\n" + traceback.format_exc())
+            # 스트림이 오류로 멈췄으면 다시 연결
+            if self.stream is not None and not self.stream.active:
+                log("오디오가 멈춰서 다시 연결해요")
+                self.stop_audio()
+                if self.headset_present:
+                    self.schedule_audio(1500)
+        except Exception:
+            log("명령 처리 오류:\n" + traceback.format_exc())
+        finally:
+            if not getattr(self, "_quitting", False):
+                self.root.after(50, self.poll)
+
+    def _handle_cmd(self, c):
+        """명령 하나 처리. 종료 명령이면 'quit'."""
+        if isinstance(c, tuple) and c[0] == "device":
+            self.headset_present = c[1]
+            if c[1]:
+                self._retry = 0
+                self.schedule_audio(1500)   # 장치가 자리 잡을 때까지 잠깐 기다림
+            else:
+                self.stop_audio()
+        elif isinstance(c, tuple) and c[0] in ("headset", "mic"):
+            key = "DEVICE_NAME" if c[0] == "headset" else "MIC_NAME"
+            if self.S.values.get(key) != c[1]:
+                self.S.set(key, c[1])
+                log(f"{'헤드셋' if c[0] == 'headset' else '마이크'} 변경 → {c[1] or '헤드셋과 같은 장치'}")
+                self.reconnect()
+        elif isinstance(c, tuple) and c[0] == "fallback":
+            self.S.set("FALLBACK_SPEAKER", c[1])
+            self.icon.update_menu()
+        elif c == "icon":
+            self.update_icon()
+        elif isinstance(c, tuple) and c[0] == "vol":
+            self.vol_change(c[1], delta=c[2], value=c[3])
+        elif c == "kp_toggle":
+            self.kp_toggle()
+        elif isinstance(c, tuple) and c[0] == "exclude":
+            self.set_excluded(c[1], c[2])
+        elif isinstance(c, tuple) and c[0] == "skip":
+            self.set_skip(c[1], c[2])
+        elif c == "passthrough":
+            self.set_passthrough(not self.S.PASSTHROUGH)
+        elif c == "hotkey_bound":
+            self.update_icon()
+        elif c == "starton":
+            self.S.set("START_ON", not self.S.START_ON)
+            self.icon.update_menu()
+        elif isinstance(c, tuple) and c[0] == "lang":
+            global LANG
+            self.S.set("LANGUAGE", c[1])
+            LANG = detect_lang(c[1])
+            log("언어:", c[1], "→", LANG)
+            reopen = self.win is not None
+            self.close_settings()               # 열린 설정 창은 새 언어로 다시 열기
+            self.root.title(app_name())
+            self.update_icon()
+            if reopen:
+                self.open_settings("general")
+        elif c == "autoswitch":
+            self.S.set("AUTO_SWITCH", not self.S.AUTO_SWITCH)
+            self.icon.update_menu()
+        elif c == "toggle":
+            self.toggle()
+        elif c == "setup":
+            self.first_setup()
+        elif c == "settings":
+            self.open_settings("sound")
+        elif c == "window":
+            self.open_settings()
+        elif c == "autostart":
+            on = not autostart_enabled()
+            set_autostart(on)
+            self.icon.update_menu()
+            self.icon.notify(L("윈도우를 켤 때 자동으로 실행돼요.", "It will start with Windows.") if on
+                             else L("자동 실행을 껐어요.", "It will no longer start with Windows."), app_name())
+        elif c == "quit":
+            self.quit()
+            return "quit"
 
     # --- 처음 실행: 헤드셋·스피커 고르기 ---
     def first_setup(self):
@@ -1734,6 +1805,22 @@ class App:
         self.hk_labels[key].config(text=L("키를 누르세요... (Esc = 취소)", "Press keys... (Esc = cancel)"), foreground="#2e86de")
         self.win.focus_force()
         self.win.bind("<KeyPress>", self._hk_key)
+        self.win.bind("<FocusOut>", self._hk_focus_out)
+
+    def _hk_focus_out(self, _e=None):
+        """키를 기다리는 중에 설정 창을 벗어나면(다른 창 클릭, Alt+Esc 등) 기다리기를 취소하고 단축키를 다시 켬.
+        안 그러면 창이 뒤로 숨은 채로 이 프로그램의 단축키가 계속 꺼져 있음."""
+        def check():
+            if not getattr(self, "_capturing", None) or self.win is None:
+                return
+            try:
+                inside = self.win.focus_get() is not None      # 이 프로그램 안 다른 칸으로 옮긴 것뿐이면 그대로
+            except Exception:
+                inside = False
+            if not inside:
+                log("단축키 고르기 취소 (설정 창을 벗어남)")
+                self._hk_done()
+        self.win.after(100, check)                       # 포커스가 옮겨 간 뒤에 확인
 
     def _hk_key(self, e):
         key = self._capturing
@@ -1752,6 +1839,7 @@ class App:
             return "break"
         import hotkeys
         rev = {v: k for k, v in hotkeys.VK.items()}
+        rev[0x1B] = "esc"                                     # 'escape'가 아니라 'esc'로 (이름 표시와 맞춤)
         if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:
             name = chr(vk).lower()
         elif 0x70 <= vk <= 0x87:
@@ -1788,6 +1876,7 @@ class App:
     def _hk_done(self):
         if self.win is not None:
             self.win.unbind("<KeyPress>")
+            self.win.unbind("<FocusOut>")
         self._capturing = None
         self.rebind_hotkeys()
         if self.win is not None:
@@ -1893,13 +1982,14 @@ class App:
                 self.win_switch.set(bool(self.S.AUTO_SWITCH))
         except Exception as e:
             log("설정 창 갱신 오류:", e)
-        self.win.after(500, self._sync_window)
+        self._sync_job = self.win.after(500, self._sync_window)
 
     def _tooltip(self, widget, text):
         tk = self.tk
         tip = {}
 
         def show(e):
+            hide(e)                                 # 이미 떠 있는 풍선은 먼저 닫음
             t = tk.Toplevel(widget)
             t.wm_overrideredirect(True)
             t.geometry(f"+{e.x_root + 12}+{e.y_root + 12}")
@@ -1927,6 +2017,13 @@ class App:
             self._capturing = None
             self.rebind_hotkeys()
         if self.win is not None:
+            for job in ("_sync_job", "_meter_job"):        # 예약해 둔 화면 갱신 취소 (다시 열 때 겹치지 않게)
+                if getattr(self, job, None):
+                    try:
+                        self.win.after_cancel(getattr(self, job))   # 예약한 창으로 취소해야 창을 닫을 때 오류가 안 남
+                    except Exception:
+                        pass
+                    setattr(self, job, None)
             self.S.save()
             self.win.destroy()
             self.win = None
@@ -1953,7 +2050,7 @@ class App:
         else:
             out = (L("출력", "out") + f" {p.out_gain_db:+4.0f}dB") if self.S.PASSTHROUGH else L("들려주기 끔", "playback off")
             self.meter_text.config(text=f"{state}  {L('입력', 'in')} {p.level_db:5.0f}dB  {out}{duck}")
-        self.win.after(100, self.update_meter)
+        self._meter_job = self.win.after(100, self.update_meter)
 
     # --- 실행 ---
     # (설정 키, 한국어, 영어, 동작) — 설정 창 [단축키] 탭 순서

@@ -1,5 +1,6 @@
 # 개인 설정·기록 (올리지 않음) / personal settings and logs
 settings.json
+settings.json.tmp
 ducked.json
 *.log
 

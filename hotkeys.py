@@ -31,6 +31,7 @@ VK = {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B, "h
 
 _pending = queue.Queue()
 _callbacks = {}
+_fallbacks = []                 # 예전 방식(keyboard 라이브러리)으로 등록한 단축키 (clear 때 함께 해제)
 _thread = None
 _lock = threading.Lock()
 log = print
@@ -56,10 +57,27 @@ def _fallback(combo, callback):
     """Windows 등록에 실패하면(다른 프로그램이 이미 씀) 예전 방식으로."""
     try:
         import keyboard
-        keyboard.add_hotkey(combo, callback)
+        _fallbacks.append(keyboard.add_hotkey(combo, callback))
         log(f"단축키 {combo}: 다른 프로그램이 이미 써서 예전 방식으로 등록")
     except Exception as e:
         log(f"단축키 {combo} 등록 실패: {e}")
+
+
+def _clear_fallbacks():
+    """예전 방식으로 등록한 단축키 해제 (안 하면 다시 등록할 때마다 쌓여서 한 번 눌러도 여러 번 실행됨)."""
+    if not _fallbacks:
+        return
+    try:
+        import keyboard
+    except Exception:
+        _fallbacks.clear()
+        return
+    for h in _fallbacks:
+        try:
+            keyboard.remove_hotkey(h)
+        except Exception as e:
+            log(f"예전 방식 단축키 해제 실패: {e}")
+    _fallbacks.clear()
 
 
 def _loop():
@@ -76,6 +94,7 @@ def _loop():
                 for hid in list(_callbacks):
                     user32.UnregisterHotKey(None, hid)
                 _callbacks.clear()
+                _clear_fallbacks()
                 item[1].set()
                 continue
             if item[0] == "test":                    # 비어 있는 조합인지 잠깐 등록해 봄

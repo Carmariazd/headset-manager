@@ -3,7 +3,7 @@
 ; 설치 화면은 한국어 / 영어 (Windows 언어에 맞춰 먼저 골라져 있음)
 
 #ifndef AppVersion
-  #define AppVersion "1.0.11"   ; build.py가 ambient.py의 APP_VERSION을 넘겨줌
+  #define AppVersion "1.0.12"   ; build.py가 ambient.py의 APP_VERSION을 넘겨줌
 #endif
 #define AppExe "HeadsetManager.exe"
 #define OldExe "AmbientSound.exe"
