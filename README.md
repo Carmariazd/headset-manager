@@ -94,7 +94,7 @@
 - **브라우저 소리**: 브라우저(ego, Chrome, Edge, Whale, Firefox, Opera, Brave, Vivaldi)와 사용자가 지정한 프로그램
 - **게임 소리**: 그 밖의 모든 프로그램
 - **조절 안 함**: 볼륨을 바꾸지 않습니다. 말할 때 줄이는 기능은 그대로 적용됩니다.
-- 100%일 때는 프로그램 볼륨을 건드리지 않습니다. 줄여 둔 값은 다시 실행해도 유지되며, 새로 실행한 프로그램에도 같은 크기가 적용됩니다.
+- 각 프로그램의 Windows 볼륨은 항상 표시된 크기(100% 포함)에 맞춰집니다. 줄여 둔 값은 다시 실행해도 유지되며, 새로 실행한 프로그램에도 같은 크기가 적용됩니다. 특정 프로그램의 볼륨을 따로 조절하려면 '프로그램별 소리'에서 '조절 안 함'으로 둡니다.
 
 ### 언어
 - 처음에는 Windows 표시 언어를 따릅니다(한국어 Windows는 한국어, 그 밖에는 영어).
@@ -201,7 +201,7 @@ Change several settings in a row; changes apply and are saved immediately.
 - **Browser**: browsers (ego, Chrome, Edge, Whale, Firefox, Opera, Brave, Vivaldi) and apps you assign
 - **Game**: every other app
 - **Not controlled**: the volume is not changed; it is still lowered while you talk.
-- At 100% app volumes are not touched. Lowered values are kept across restarts and applied to newly started apps.
+- Each app's Windows volume always follows the shown value (including 100%). Lowered values are kept across restarts and applied to newly started apps. To control an app's volume yourself, set it to "Not controlled" under Per-app sound.
 
 ### Language
 - By default it follows the Windows display language (Korean Windows → Korean, otherwise English).

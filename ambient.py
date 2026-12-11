@@ -61,7 +61,7 @@ def _data_dir():
 
 
 APP_DIR = _data_dir()
-APP_VERSION = "1.0.12"                  # 프로그램 버전 (설치 파일 버전도 이 값을 씀 - build.py가 읽어 감)
+APP_VERSION = "1.0.13"                  # 프로그램 버전 (설치 파일 버전도 이 값을 씀 - build.py가 읽어 감)
 SETTINGS_FILE = APP_DIR / "settings.json"
 LOG_FILE = APP_DIR / "headset_manager.log"
 
@@ -538,8 +538,11 @@ def all_sessions():
 class Ducker(threading.Thread):
     """다른 프로그램의 볼륨을 낮췄다가 되돌림 (Windows 볼륨 믹서 기준, 모든 스피커).
 
-    - 원래 볼륨은 ducked.json에도 저장 → 프로그램이 강제로 꺼져도 다음 실행 때 되돌림
-    - 이미 낮춰 둔 볼륨을 '원래 볼륨'으로 착각해서 계속 작아지는 일이 없게 함"""
+    - 게임·브라우저 그룹 앱: 볼륨을 항상 (그룹 소리 × 말할 때 줄이는 비율)로 맞춤.
+      100%여도 맞춤 → 표시된 숫자와 실제 볼륨이 늘 같음 (Windows가 장치별로 기억해 둔 낮은 값, 줄이던 중
+      다시 열린 세션 등이 낮은 채로 남지 않게)
+    - 그 밖의 소리('조절 안 함' 앱, Windows 알림 소리): 원래 볼륨을 기억했다가 되돌림.
+      ducked.json에도 저장 → 프로그램이 강제로 꺼져도 다음 실행 때 되돌림"""
 
     def __init__(self, proc):
         super().__init__(daemon=True)
@@ -547,7 +550,7 @@ class Ducker(threading.Thread):
         self.level = 1.0
         self.push = threading.Event()      # 게임/브라우저 소리를 바꿨으니 바로 적용
         self.push_groups = set()           # 바꾼 그룹 ('game', 'browser')
-        self.release = set()               # 그룹을 옮긴 앱 이름: 새 그룹 소리로 한 번 맞춤
+        self.release = set()               # 그룹을 옮긴 앱 이름: 0.5초를 기다리지 않고 바로 맞추는 신호
         self.originals = {}                # (장치 ID, 세션 ID) → 원래 볼륨
         self.running = True
         self.lock = threading.RLock()
@@ -620,20 +623,16 @@ class Ducker(threading.Thread):
             pass
 
     def _apply(self, push=()):
-        """앱 볼륨 = (게임/브라우저 소리) × 목소리 때 줄이는 비율.
-        - 그 그룹 소리가 100%면 앱 볼륨은 건드리지 않음 (볼륨 믹서에서 직접 바꾼 값 유지)
-        - push: 방금 단축키로 바꾼 그룹 → 100%여도 그 값으로 맞춤
-        - release: 그룹을 옮긴 앱 → 새 그룹 값으로 한 번 맞춤"""
+        """앱 볼륨 = (게임/브라우저 소리) × 목소리 때 줄이는 비율. 그룹 앱은 늘 이 값으로 맞춤 (push는 바로 적용 신호일 뿐)."""
         with self.lock:
             changed = False
             vols = {g: self.volume_of(g) for g in ("game", "browser")}
-            managed = {g: vols[g] < 0.999 or g in push for g in vols}
-            rel, self.release = self.release, set()
+            self.release = set()
             for did, s in self._sessions():
                 k = self._key(did, s)
                 vol = s.SimpleAudioVolume
                 g, name = self._group(s)
-                if g and (managed[g] or name in rel):
+                if g:
                     if self.originals.pop(k, None) is not None:
                         changed = True
                     want = vols[g] * self.level
@@ -713,9 +712,8 @@ class Ducker(threading.Thread):
                     self.push.clear()
                     push, self.push_groups = self.push_groups, set()
                 tick += 1
-                # 목소리 때 줄이는 중, 소리를 바꿨을 때, 줄여 둔 동안 새로 켠 앱(0.5초마다)
-                if (self.level != last or self.level < 1.0 or push or self.release
-                        or (self.any_reduced and tick % 10 == 0)):
+                # 목소리 때 줄이는 중, 소리를 바꿨을 때, 그리고 0.5초마다 (새로 켠 앱·장치 전환 뒤 낮아진 볼륨 맞추기)
+                if self.level != last or self.level < 1.0 or push or self.release or tick % 10 == 0:
                     try:
                         self._apply(push)
                     except Exception as e:
@@ -994,6 +992,7 @@ class VolumeOSD:
             self.win.update_idletasks()
             self._style()
         u32.ShowWindow(self.hwnd, 4)                     # SW_SHOWNOACTIVATE
+        c.update_idletasks()                             # 쌓인 일이 있어도 막대·숫자를 바로 다시 그림
         u32.SetWindowPos(self.hwnd, -1, x, y, self.w, self.h, 0x0010 | 0x0040)   # 맨 위, 활성화 안 함
         if self._hide_job:
             self.root.after_cancel(self._hide_job)
@@ -1049,6 +1048,7 @@ class App:
         self.headset_present = False
         self._retry = 0
         self._audio_job = None             # 예약된 오디오 연결 시도
+        self._menu_job = None              # 예약된 트레이 메뉴 다시 만들기
         self.watcher = DeviceWatcher(
             settings,
             on_change=lambda present: self.cmds.put(("device", present)),
@@ -1141,6 +1141,17 @@ class App:
         self.ducker.push.set()
         if osd:
             self.show_osd(group)
+        self.update_menu_later()
+
+    def update_menu_later(self, ms=500):
+        """트레이 메뉴를 ms 뒤에 한 번만 다시 만듦. 메뉴 전체를 만드는 데 약 70ms가 걸려서,
+        휠을 굴릴 때마다 만들면 할 일이 밀려 볼륨 표시 숫자가 휠을 멈춘 뒤에야 바뀌었음."""
+        if self._menu_job:
+            self.root.after_cancel(self._menu_job)
+        self._menu_job = self.root.after(ms, self._update_menu_now)
+
+    def _update_menu_now(self):
+        self._menu_job = None
         if hasattr(self, "icon"):
             self.icon.update_menu()
 
